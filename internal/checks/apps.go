@@ -54,7 +54,10 @@ var appHooks = []hookSpec{
 	{tech: "T1546.004", title: "bash completion script (sourced by interactive bash on first use)",
 		paths: []string{"/usr/share/bash-completion/completions", "/usr/local/share/bash-completion/completions"}, unowned: model.Medium},
 	{tech: "T1546.004", title: "bash completion startup file", paths: []string{"/etc/bash_completion", "/usr/share/bash-completion/bash_completion"}, file: true, unowned: model.Medium},
-	{tech: "T1546", title: "file copied into every new home directory", paths: []string{"/etc/skel"}, recurse: true, dotfiles: true},
+	// /etc/skel is copied, not run: only the copies that will run matter.
+	{tech: "T1546", title: "startup file copied into every new home directory", paths: []string{"/etc/skel"}, dotfiles: true},
+	{tech: "T1546", title: "autostart or user unit copied into every new home directory",
+		paths: []string{"/etc/skel/.config/autostart", "/etc/skel/.config/systemd/user"}, dotfiles: true},
 }
 
 // Apps covers command-running startup files of interactive programs, bash

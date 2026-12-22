@@ -389,6 +389,15 @@ for desc, check, needle, minsev in want:
     fails += not ok
     got = [k for k, v in sev.items() if v == best][0] if hits else "missing"
     print(f"{'PASS' if ok else 'FAIL'}  {desc:36} want>={minsev:8} got {got}")
+    if not ok:
+        for f in F:
+            if f["check"] == check:
+                print(f"      {check} reported: {f['severity']} {f['path']} {f['title']}")
+for n in r.get("notes") or []:
+    print("note:", n)
+for t in r.get("timings") or []:
+    if t["ms"] > 2000:
+        print(f"note: check {t['check']} took {t['duration']}")
 
 # Nothing on the untouched base system should rise above info: every finding
 # at low or above must be one of the planted ones.

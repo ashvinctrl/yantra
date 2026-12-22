@@ -284,7 +284,7 @@ func (c *Context) authorizedKeys(p string, u User) []model.Finding {
 		if u.UID == 0 {
 			f.Reasons = append(f.Reasons, "grants root login")
 		}
-		if fi.UID > 0 && fi.UID != u.UID {
+		if !c.rootOwned(fi.UID) && fi.UID != u.UID {
 			f.Raise(model.Medium, fmt.Sprintf("file owned by uid %d, not by %s", fi.UID, u.Name))
 		}
 		if strings.HasSuffix(u.Shell, "nologin") || strings.HasSuffix(u.Shell, "/false") {

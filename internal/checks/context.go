@@ -37,6 +37,10 @@ type Context struct {
 	Pkg   *pkgdb.DB
 	Users []User
 
+	// RootUID is the uid that stands for root in the scanned tree: 0, or
+	// the owner of /etc in an image extracted without root privileges.
+	RootUID int
+
 	mu    sync.Mutex
 	notes []string
 	hash  map[string]string
@@ -45,6 +49,12 @@ type Context struct {
 func NewContext(f *fsroot.FS) *Context {
 	c := &Context{FS: f, Pkg: pkgdb.Load(f), hash: map[string]string{}}
 	c.Users = c.loadUsers()
+	if !f.Live() {
+		if m, err := f.MetaOf("/etc"); err == nil && m.UID > 0 {
+			c.RootUID = m.UID
+			c.Note("files in this tree are owned by uid %d, not root (extracted without root?); ownership rules treat uid %d as root", m.UID, m.UID)
+		}
+	}
 	return c
 }
 
@@ -228,7 +238,7 @@ func (c *Context) ScoreFile(f *model.Finding, fi *model.FileInfo, runsAsRoot boo
 		if mode&0o002 != 0 {
 			f.Raise(model.High, fi.Path+" is world-writable, so any local user can change what root runs")
 		}
-		if fi.UID > 0 {
+		if !c.rootOwned(fi.UID) {
 			f.Raise(model.Medium, fmt.Sprintf("%s is owned by uid %d, not root, but root runs it", fi.Path, fi.UID))
 		}
 		if dir := path.Dir(fi.Path); dir != "/" {
@@ -238,6 +248,9 @@ func (c *Context) ScoreFile(f *model.Finding, fi *model.FileInfo, runsAsRoot boo
 		}
 	}
 }
+
+// rootOwned reports whether uid counts as root in the scanned tree.
+func (c *Context) rootOwned(uid int) bool { return uid == 0 || c.RootUID > 0 && uid == c.RootUID }
 
 // parseMode turns the permission part of fs.FileMode.String() back into bits.
 func parseMode(s string) fs.FileMode {

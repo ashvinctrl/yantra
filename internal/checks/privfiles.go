@@ -135,7 +135,7 @@ func PrivFiles(c *Context) []model.Finding {
 			}
 			f.Entry = strings.Join(bits, "+") + fmt.Sprintf(" uid=%d", fi.UID)
 			f.Title = strings.Join(bits, "+") + " file " + p
-			if suid && isInterp && fi.UID == 0 {
+			if suid && isInterp && c.rootOwned(fi.UID) {
 				what := name
 				if copyOf != "" {
 					what = "copy of " + copyOf
@@ -164,7 +164,7 @@ func PrivFiles(c *Context) []model.Finding {
 		c.ScoreFile(&f, fi, false)
 		switch fi.PkgStatus {
 		case model.PkgUnowned:
-			if suid && fi.UID == 0 {
+			if suid && c.rootOwned(fi.UID) {
 				f.Raise(model.High, "setuid-root file not shipped by any package")
 			} else {
 				f.Raise(model.Medium, "privileged file not shipped by any package")

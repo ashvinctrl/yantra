@@ -169,7 +169,7 @@ func At(c *Context) []model.Finding {
 			fi := c.File(e.Path)
 			f.File = fi
 			f.Raise(model.Low, "at jobs are rare on servers; confirm who queued it")
-			c.CommandLines(&f, e.Path, fi.UID == 0)
+			c.CommandLines(&f, e.Path, c.rootOwned(fi.UID))
 			out = append(out, f)
 		}
 	}

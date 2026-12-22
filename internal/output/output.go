@@ -61,6 +61,11 @@ func SortFindings(fs []model.Finding, checkOrder []string) {
 
 // Text writes findings at or above min.
 func Text(w io.Writer, r *model.Report, min model.Severity, st Style) {
+	TextOpts(w, r, min, st, false)
+}
+
+// TextOpts is Text with an option to list how long each check took.
+func TextOpts(w io.Writer, r *model.Report, min model.Severity, st Style, timings bool) {
 	counts := map[model.Severity]int{}
 	shown := 0
 	for _, f := range r.Findings {
@@ -90,6 +95,15 @@ func Text(w io.Writer, r *model.Report, min model.Severity, st Style) {
 	}
 	for _, n := range r.Notes {
 		fmt.Fprintln(w, st.dim("note: "+n))
+	}
+	if timings && len(r.Timings) > 0 {
+		ts := append([]model.Timing(nil), r.Timings...)
+		sort.Slice(ts, func(i, j int) bool { return ts[i].Millis > ts[j].Millis })
+		var parts []string
+		for _, t := range ts {
+			parts = append(parts, t.Check+" "+t.Duration)
+		}
+		fmt.Fprintln(w, st.dim("check times: "+strings.Join(parts, ", ")))
 	}
 }
 

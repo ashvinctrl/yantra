@@ -234,6 +234,7 @@ func scan(o *opts, stderr io.Writer) (*model.Report, error) {
 	r.Host = hostname(f)
 
 	results := make([][]model.Finding, len(sel))
+	took := make([]time.Duration, len(sel))
 	var wg sync.WaitGroup
 	for i, c := range sel {
 		if c.LiveOnly && !f.Live() {
@@ -249,12 +250,17 @@ func scan(o *opts, stderr io.Writer) (*model.Report, error) {
 					ctx.Note("check %s crashed and its results are missing: %v", c.Name, p)
 				}
 			}()
+			t0 := time.Now()
+			defer func() { took[i] = time.Since(t0) }()
 			results[i] = c.Run(ctx)
 		}(i, c)
 	}
 	wg.Wait()
-	for _, rs := range results {
+	for i, rs := range results {
 		r.Findings = append(r.Findings, rs...)
+		if took[i] > 0 {
+			r.Timings = append(r.Timings, model.Timing{Check: sel[i].Name, Duration: took[i].Round(time.Millisecond).String(), Millis: took[i].Milliseconds()})
+		}
 	}
 	if r.Findings == nil {
 		r.Findings = []model.Finding{}
@@ -335,7 +341,7 @@ func emit(o *opts, r *model.Report, stdout, stderr io.Writer) int {
 	if o.format == "json" {
 		err = output.JSON(w, r, min)
 	} else {
-		output.Text(w, r, min, style(o, w))
+		output.TextOpts(w, r, min, style(o, w), o.verbose)
 	}
 	if cerr := closeFn(); err == nil {
 		err = cerr

@@ -153,5 +153,13 @@ type Report struct {
 	PkgDB    string    `json:"package_db"`
 	Checks   []string  `json:"checks"`
 	Notes    []string  `json:"notes,omitempty"`
+	Timings  []Timing  `json:"timings,omitempty"`
 	Findings []Finding `json:"findings"`
+}
+
+// Timing is how long one check took.
+type Timing struct {
+	Check    string `json:"check"`
+	Duration string `json:"duration"`
+	Millis   int64  `json:"ms"`
 }
