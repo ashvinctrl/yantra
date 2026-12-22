@@ -32,6 +32,7 @@ type entry struct {
 	sum      string // hex digest; empty if unknown
 	algo     uint8  // rpm digest algorithm; 0 means the database's default
 	conffile bool
+	nonreg   bool // the package installs a symlink or directory here, not a regular file
 }
 
 type DB struct {
@@ -85,6 +86,7 @@ func (db *DB) Available() bool {
 func (db *DB) Files() int { return len(db.files) }
 
 func (db *DB) loadDpkg() {
+	hasSums := map[string]bool{}
 	ents, _ := db.fs.ReadDir("/var/lib/dpkg/info")
 	for _, e := range ents {
 		name := e.Name
@@ -102,6 +104,7 @@ func (db *DB) loadDpkg() {
 			})
 		case strings.HasSuffix(name, ".md5sums"):
 			pkg := strings.TrimSuffix(name, ".md5sums")
+			hasSums[pkg] = true
 			db.eachLine(e.Path, func(l string) {
 				sum, rel, ok := strings.Cut(l, "  ")
 				if !ok || len(sum) != 32 {
@@ -146,6 +149,15 @@ func (db *DB) loadDpkg() {
 			}
 		}
 	})
+	// dpkg records an md5 for every regular file a package ships except
+	// its conffiles (above), so a listed path without one is a directory
+	// or a symlink in the package.
+	for p, en := range db.files {
+		if en.sum == "" && !en.conffile && hasSums[en.pkg] {
+			en.nonreg = true
+			db.files[p] = en
+		}
+	}
 }
 
 func (db *DB) loadApk() {
@@ -248,10 +260,13 @@ func (db *DB) readMtree(p, pkg string) {
 		if v, ok := kv["type"]; ok {
 			t = v
 		}
+		fp := path.Clean("/" + unescapeOctal(f[0][2:]))
 		if t != "file" {
+			if _, ok := db.files[fp]; !ok {
+				db.files[fp] = entry{pkg: pkg, nonreg: true}
+			}
 			continue
 		}
-		fp := path.Clean("/" + unescapeOctal(f[0][2:]))
 		db.files[fp] = entry{pkg: pkg, sum: kv["sha256digest"]}
 	}
 }
@@ -329,6 +344,15 @@ func (db *DB) Verify(fi *model.FileInfo, resolved string) {
 		return
 	}
 	e, ok := db.lookup(fi.Path)
+	if ok && e.nonreg {
+		// A regular file where the package installed a symlink: the
+		// classic way to replace a program on systems whose commands are
+		// links to a multi-call binary (busybox, uutils).
+		if st, err := db.fs.Lstat(fi.Path); err == nil && st.Mode().IsRegular() {
+			fi.Package, fi.PkgStatus = e.pkg, model.PkgModified
+			return
+		}
+	}
 	if ok && db.Kind == "apk" && e.sum != "" && resolved != "" && resolved != fi.Path {
 		// apk records a symlink's checksum as the sha1 of its target text.
 		if t, err := db.fs.Readlink(fi.Path); err == nil {

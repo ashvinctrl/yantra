@@ -33,13 +33,35 @@ func Binaries(c *Context) []model.Finding {
 	seen := map[string]bool{}
 	sysNames := map[string]string{}
 	check := func(p string, lib bool) {
-		r, err := c.FS.Resolve(p)
-		if err != nil || seen[r] {
+		lst, err := c.FS.Lstat(p)
+		if err != nil {
 			return
 		}
-		seen[r] = true
-		lst, err := c.FS.Lstat(p)
-		if err != nil || lst.Mode()&fs.ModeSymlink != 0 || !lst.Mode().IsRegular() {
+		// Regular files are de-duplicated by where they really are (/bin/x
+		// and /usr/bin/x on merged-/usr systems), links by where the link
+		// itself is: many links share one target.
+		key, err := c.FS.Resolve(p)
+		if lst.Mode()&fs.ModeSymlink != 0 {
+			dir, derr := c.FS.Resolve(path.Dir(p))
+			key, err = path.Join(dir, path.Base(p)), derr
+		}
+		if err != nil || seen[key] {
+			return
+		}
+		seen[key] = true
+		if lst.Mode()&fs.ModeSymlink != 0 {
+			// On busybox and uutils systems commands are links to one
+			// multi-call binary, so a moved-aside original is a link too.
+			if base := path.Base(p); movedAside(base) != "" && c.Pkg.Owner(p) == "" {
+				fi := c.File(p)
+				f := model.Finding{Check: "binaries", Technique: "T1554", Path: p, Entry: base,
+					Title: "system program link " + base, File: fi}
+				f.Raise(model.Medium, "a link named like a moved-aside original ("+movedAside(base)+") that no package ships: the real program may have been replaced by a wrapper")
+				out = append(out, f)
+			}
+			return
+		}
+		if !lst.Mode().IsRegular() {
 			return
 		}
 		fi := c.File(p)
@@ -64,11 +86,8 @@ func Binaries(c *Context) []model.Finding {
 				kind = "binary"
 			}
 			f.Raise(model.Low, kind+" in a system directory that no package ships")
-			base := path.Base(p)
-			for _, suf := range []string{".original", ".orig", ".real", ".bak", ".old", ".distrib"} {
-				if strings.HasSuffix(base, suf) {
-					f.Raise(model.Medium, "named like a moved-aside original ("+suf+"): the real program may have been replaced by a wrapper")
-				}
+			if suf := movedAside(path.Base(p)); suf != "" {
+				f.Raise(model.Medium, "named like a moved-aside original ("+suf+"): the real program may have been replaced by a wrapper")
 			}
 		}
 		if h := heur.HiddenComponent(p); h != "" {
@@ -138,4 +157,13 @@ func Binaries(c *Context) []model.Finding {
 		}
 	}
 	return Finish(out)
+}
+
+func movedAside(name string) string {
+	for _, suf := range []string{".original", ".orig", ".real", ".bak", ".old", ".distrib"} {
+		if strings.HasSuffix(name, suf) {
+			return suf
+		}
+	}
+	return ""
 }

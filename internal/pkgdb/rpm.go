@@ -330,6 +330,7 @@ func (db *DB) addRpmHeader(blob []byte) {
 		p := path.Clean(dirs[idx[i]] + bn)
 		e := entry{pkg: pkg, algo: algo}
 		regular := len(modes) == len(base) && modes[i]&0o170000 == 0o100000
+		e.nonreg = len(modes) == len(base) && !regular
 		if len(digests) == len(base) && regular {
 			e.sum = strings.ToLower(digests[i])
 		}
@@ -339,7 +340,7 @@ func (db *DB) addRpmHeader(blob []byte) {
 				e.sum = "" // ghost files are not in the payload; their content is the system's own
 			}
 		}
-		if old, ok := db.files[p]; ok && old.sum != "" && e.sum == "" {
+		if old, ok := db.files[p]; ok && (old.sum != "" || !old.nonreg) && e.sum == "" {
 			continue // a directory or ghost entry must not hide a real file entry from another package
 		}
 		db.files[p] = e

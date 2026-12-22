@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -265,6 +266,25 @@ func TestBinaries(t *testing.T) {
 	want(t, fs, "cat.original", model.Medium)
 	exactly(t, fs, "/usr/local/bin/ls", model.Low)
 	absent(t, fs, "mytool")
+}
+
+// On uutils and busybox systems the package ships /usr/bin/cp as a link.
+// A regular file in its place is a replacement even though there is no
+// checksum to compare.
+func TestBinariesReplacedLink(t *testing.T) {
+	tr := baseTree(t)
+	tr.write("/usr/lib/cargo/bin/coreutils", "\x7fELF multicall", 0o755)
+	tr.dpkg("rust-coreutils", "/usr/lib/cargo/bin/coreutils")
+	list := tr.host("/var/lib/dpkg/info/rust-coreutils.list")
+	b, _ := os.ReadFile(list)
+	tr.write("/var/lib/dpkg/info/rust-coreutils.list", string(b)+"/usr/bin\n/usr/bin/cp\n/usr/bin/mv\n", 0o644)
+	tr.write("/usr/bin/cp", "#!/bin/sh\n"+revshell+"\n", 0o755)
+	tr.symlink("/usr/lib/cargo/bin/coreutils", "/usr/bin/mv")
+	tr.symlink("/usr/lib/cargo/bin/coreutils", "/usr/bin/mv.original")
+	fs := Binaries(tr.ctx())
+	want(t, fs, "/usr/bin/cp", model.Critical)
+	absent(t, fs, "/usr/bin/mv\x00")
+	want(t, fs, "mv.original", model.Medium)
 }
 
 func TestWebShells(t *testing.T) {
