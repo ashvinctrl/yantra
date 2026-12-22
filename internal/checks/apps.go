@@ -25,7 +25,8 @@ var appConfigs = []configSpec{
 		userFiles: []string{".vimrc", ".vim/vimrc", ".config/nvim/init.vim", ".vim/plugin/*.vim", ".config/nvim/plugin/*.vim", ".exrc"},
 		comments:  "\"", rules: []directive{
 			d(`^(silent!?\s+)?(exe(cute)?\s+['"])?!(?P<cmd>[^'"]+)`, "vim startup file runs a shell command", model.Low, "runs a shell command every time vim starts"),
-			d(`\b(system|systemlist|job_start|jobstart|termopen)\s*\(\s*['"\[]\s*['"]?(?P<cmd>[^'"\]]+)`, "vim startup file runs a shell command", model.Low, "runs a shell command when vim starts or on an event"),
+			d(`\b(system|systemlist|job_start|jobstart|termopen)\s*\(\s*\[?\s*'(?P<cmd>[^']+)'`, "vim startup file runs a shell command", model.Low, "runs a shell command when vim starts or on an event"),
+			d(`\b(system|systemlist|job_start|jobstart|termopen)\s*\(\s*\[?\s*"(?P<cmd>[^"]+)"`, "vim startup file runs a shell command", model.Low, "runs a shell command when vim starts or on an event"),
 			d(`^autocmd\b.*\b(silent!?\s+)?!(?P<cmd>[^|]+)`, "vim autocommand runs a shell command", model.Low, "runs a shell command whenever the autocommand event fires"),
 			{re: mustRe(`^(py3?|python3?|pyx|perl|ruby|lua)(do|file)?\b\s*(?P<cmd>.*(os\.system|subprocess|socket|popen|base64|exec\(|eval\().*)$`),
 				title: "vim startup file runs interpreter code", sev: model.Medium, why: "embedded interpreter code that runs programs, opens sockets or decodes payloads", noCmd: true},

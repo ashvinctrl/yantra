@@ -151,6 +151,31 @@ var interp = regexp.MustCompile(`^(ba|da|z|k)?sh$|^(python|perl|ruby|php|node|no
 // ScriptArg returns the script file an interpreter command runs, as in
 // "python3 /var/tmp/x.py" or "/bin/bash /opt/run.sh", or "" when the first
 // word is not an interpreter or it runs inline code (-c, -e).
+// InlineCode reports whether cmd runs a shell or interpreter on code given
+// on its command line (sh -c, python -c, perl -e...), which says nothing
+// about what runs even when the interpreter itself is a trusted program.
+func InlineCode(cmd string) bool {
+	first := FirstWord(cmd)
+	if first == "" || !interp.MatchString(path.Base(first)) {
+		return false
+	}
+	seen := false
+	for _, w := range strings.Fields(cmd) {
+		w = strings.Trim(w, `'"`)
+		if !seen {
+			seen = w == first
+			continue
+		}
+		if w == "-c" || w == "-e" || w == "-r" || w == "-m" {
+			return true
+		}
+		if !strings.HasPrefix(w, "-") {
+			return false
+		}
+	}
+	return false
+}
+
 func ScriptArg(cmd string) string {
 	first := FirstWord(cmd)
 	if first == "" || !interp.MatchString(path.Base(first)) {

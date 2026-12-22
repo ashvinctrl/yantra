@@ -233,7 +233,7 @@ func (c *Context) configs(check string, specs []configSpec) []model.Finding {
 // and, if it hands a script to an interpreter, a package-verified script.
 func (c *Context) trustedProgram(cmd string) bool {
 	first := heur.FirstWord(cmd)
-	if first == "" || !strings.HasPrefix(first, "/") {
+	if first == "" || !strings.HasPrefix(first, "/") || heur.InlineCode(cmd) {
 		return false
 	}
 	if !c.Pkg.Available() {

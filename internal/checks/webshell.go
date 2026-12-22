@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/ashvinctrl/yantra/internal/heur"
 	"github.com/ashvinctrl/yantra/internal/model"
 )
 
@@ -13,7 +14,8 @@ var webRoots = []string{"/var/www", "/srv/www", "/srv/http", "/usr/share/nginx/h
 	"/var/lib/tomcat*/webapps", "/opt/tomcat*/webapps", "/opt/lampp/htdocs", "/usr/share/httpd", "/home/*/public_html"}
 
 var webExt = map[string]bool{".php": true, ".phtml": true, ".php3": true, ".php4": true, ".php5": true, ".php7": true, ".phar": true,
-	".pht": true, ".inc": true, ".jsp": true, ".jspx": true, ".asp": true, ".aspx": true, ".cgi": true, ".pl": true}
+	".pht": true, ".inc": true, ".jsp": true, ".jspx": true, ".asp": true, ".aspx": true, ".cgi": true, ".pl": true,
+	".py": true, ".sh": true, ".rb": true}
 
 type webRule struct {
 	re  *regexp.Regexp
@@ -36,6 +38,20 @@ var webRules = []webRule{
 	{regexp.MustCompile(`(?i)ProcessBuilder\s*\([^)]*request\.getParameter`), model.High, "JSP runs a command taken from the request"},
 	{regexp.MustCompile(`(?i)Process\.Start\s*\([^)]*Request(\.Form|\.QueryString|\[)`), model.High, "ASP.NET runs a command taken from the request"},
 	{regexp.MustCompile(`(?i)\b(fsockopen|stream_socket_client)\s*\([^)]*\)\s*;[^\n]*\b(proc_open|shell_exec|system|exec)\s*\(`), model.Critical, "PHP reverse shell"},
+}
+
+var phpTaint = regexp.MustCompile(`\$(\w+)\s*=\s*[^;]*?(` + req + `)`)
+
+func (c *Context) webFinding(p, text string, start, end int) *model.Finding {
+	fi := c.File(p)
+	if fi.PkgStatus == model.PkgVerified {
+		return nil
+	}
+	if end <= start {
+		end = min(len(text), start+200)
+	}
+	return &model.Finding{Check: "webshell", Technique: "T1505.003", Path: p, Line: 1 + strings.Count(text[:start], "\n"),
+		Entry: clip(strings.TrimSpace(text[start:min(end, start+200)]), 200), Title: "web shell pattern in " + path.Base(p), File: fi}
 }
 
 // WebShells looks for server-side scripts in web roots that run what the
@@ -79,6 +95,33 @@ func WebShells(c *Context) []model.Finding {
 								Entry: clip(strings.TrimSpace(text[loc[0]:min(loc[1], loc[0]+200)]), 200), Title: "web shell pattern in " + path.Base(p), File: fi}
 						}
 						f.Raise(ru.sev, ru.why)
+					}
+				}
+				// The request value often goes through a variable first:
+				// $c = $_REQUEST['c']; system($c);
+				for _, m := range phpTaint.FindAllStringSubmatchIndex(text, -1) {
+					v := text[m[2]:m[3]]
+					sink := regexp.MustCompile(`(?i)\b(eval|assert|system|shell_exec|passthru|exec|popen|proc_open|pcntl_exec)\s*\(\s*\$` + regexp.QuoteMeta(v) + `\b`)
+					if loc := sink.FindStringIndex(text[m[1]:]); loc != nil {
+						if f == nil {
+							f = c.webFinding(p, text, m[0], m[1]+loc[1])
+							if f == nil {
+								return
+							}
+						}
+						f.Raise(model.High, "runs code or a command taken from the HTTP request (through $"+v+")")
+						break
+					}
+				}
+				for _, h := range heur.Text(text) {
+					if h.Severity >= model.High {
+						if f == nil {
+							f = c.webFinding(p, text, 0, 0)
+							if f == nil {
+								return
+							}
+						}
+						f.Raise(h.Severity, h.Reason)
 					}
 				}
 				if f != nil {

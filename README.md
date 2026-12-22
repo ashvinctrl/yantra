@@ -210,15 +210,28 @@ sudo ./scripts/attack-sim.sh ./yantra
 90/90 techniques detected, 0 unexpected findings
 ```
 
-The techniques were chosen by reading the source of
-[PANIX](https://github.com/Aegrah/PANIX), an open-source Linux persistence
-toolkit, to find every file and setting each of its modules writes. Every
-location it uses has a check. The simulation plants an equivalent of each
-module rather than running PANIX itself. A few modules leave nothing on disk
-that marks them as persistence. A reverse or bind shell is only a running
-process, which the `process` check sees if it runs from a temp or deleted
-file. A real package installed with a malicious install script, or a
-changed password, shows only in a baseline diff.
+### Measured against PANIX
+
+[PANIX](https://github.com/Aegrah/PANIX) is an open-source toolkit that
+installs Linux persistence for detection testing. All 87 of its modules
+(commit `ef21711d772c`) were run one after another in a sealed sandbox on
+Ubuntu 24.04, with yantra scanning after each one
+([`scripts/panix-bench`](scripts/panix-bench)):
+
+| result | modules |
+| ------ | ------- |
+| flagged at `low` or above | 74 |
+| visible only in a baseline diff | 3: `authorized-keys` and `ssh-key` add an ordinary SSH key for root, `password-change` changes a password hash |
+| left nothing behind | 1: `sudo-plugin` (PANIX rolled itself back when its sudo check failed) |
+| only start a process | 2: `bind-shell` and `reverse-shell` write nothing to disk |
+| could not run in the sandbox | 7: `lkm` and `rootkit` build a kernel module, `ebpf` loads BPF, `modprobe-sysctl` and `shadow-suid` write `/proc`, `modprobe` needs a running atd, `malicious-container` needs a Docker daemon |
+
+Every module that left persistence on disk was either flagged or shows in
+`yantra diff`. The first runs missed two: a vim plugin that starts a hidden
+payload through `system('/bin/bash -c "..."')`, and a PHP shell that copies
+the request into a variable before passing it to `system()`. Both are fixed
+and covered by tests. The attack simulation above plants an equivalent of
+each module, so this coverage is also checked on every change.
 
 Stock systems yantra has been run against, and what it reported at `low` or
 above:
