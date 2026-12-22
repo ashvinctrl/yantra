@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.sqlite binary
+*.sqlite-wal binary
+*.db binary
+Packages binary

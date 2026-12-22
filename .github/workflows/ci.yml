@@ -1,0 +1,56 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        go: ["1.22", "stable"] # the go.mod minimum and the current release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go }}
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: vet
+        run: go vet ./...
+      - name: unit tests
+        run: go test -race ./...
+
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: build
+        run: CGO_ENABLED=0 go build -trimpath -o yantra ./cmd/yantra
+      - name: scan the runner (informational)
+        run: sudo ./yantra --min-severity low
+      - name: attack simulation (plants every technique in a throwaway overlay)
+        run: sudo ./scripts/attack-sim.sh ./yantra
+      - name: fuzz the parsers (short run)
+        run: |
+          for t in FuzzAuthorizedKey FuzzPAMFields FuzzCaps FuzzCommand; do
+            go test -run '^$' -fuzz "^$t\$" -fuzztime 20s ./internal/checks/
+          done
+          go test -run '^$' -fuzz '^FuzzResolve$' -fuzztime 20s ./internal/fsroot/
+          for t in FuzzSQLite FuzzRpmHeader; do
+            go test -run '^$' -fuzz "^$t\$" -fuzztime 20s ./internal/pkgdb/
+          done
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
